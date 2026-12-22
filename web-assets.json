@@ -1,0 +1,16 @@
+{
+  "name": "Customer Churn",
+  "port": 8921,
+  "page": "",
+  "files": [
+    "README.md",
+    "app.js",
+    "common.css",
+    "index.html",
+    "papaparse-license.txt",
+    "papaparse.min.js",
+    "report.json",
+    "tools.js"
+  ],
+  "assets": {}
+}

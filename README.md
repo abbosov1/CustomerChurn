@@ -1,0 +1,41 @@
+# Customer Churn
+
+[Intervyu sahifasi](https://abbosov-ml-portfolio.static.hf.space/lab.html#churn) · [Web ilova](https://abbosov-customer-churn.static.hf.space/) · [Kod](churn.py)
+
+IBM Telco. Stratifikatsiya qilingan 80/20 ajratish, train qismida OneHotEncoder, StandardScaler va LogisticRegression. Mijoz ID, jins va yosh ishlatilmaydi. Ssenariylarda faqat shartnoma muddati o‘zgaradi. Mijoz xatti-harakatiga sababiy ta’sirni isbotlamaydi.
+
+## 2026-yil 22-dekabr
+
+| Ko‘rsatkich | Qiymat |
+|---|---:|
+| records | 7043 |
+| test | 1409 |
+| roc_auc | 0.8334 |
+| average_precision | 0.6155 |
+| brier | 0.1406 |
+| baseline_brier | 0.195 |
+
+## Ishga tushirish
+
+[Web demo](https://abbosov-customer-churn.static.hf.space/) · [Terminal qo‘llanmasi](WEB.md) · [Model va datasetlar](sources.json)
+
+Score a profile or CSV, compare contract scenarios and segment customers by predicted churn risk.
+
+```bash
+./start-web.sh
+```
+
+## Python tajribasi
+
+Linux va Python 3.12. Katta fayllar birinchi ishga tushishda yuklanadi. Natija `runs/report.json` ichiga yoziladi.
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python experiment.py
+```
+
+## Manbalar
+
+- [data/telco.csv](https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv)
