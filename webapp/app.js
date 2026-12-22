@@ -24,11 +24,24 @@ function render(){
  html('#result',`<div class="stat"><small>Xizmatdan ketish ehtimoli</small><strong class="big">${pct(p,2)}</strong>${p>=+$('#limit').value/100?'Yuqori xavf':'Tanlangan chegaradan past'}</div><h2>Shartnoma ssenariylari</h2><div>${m.choices.Contract.map(v=>bar(v,infer({...r,Contract:v}))).join('')}</div><small>Boshqa parametrlar o‘zgarmaydi.</small>`)
 }
 const sample=[m.sample,{...m.sample,tenure:62,Contract:'Two year',TechSupport:'Yes',MonthlyCharges:47},{...m.sample,InternetService:'Fiber optic',MonthlyCharges:97}]
+
+$('#batch').insertAdjacentHTML('beforebegin',`<section id="outreach" class="stack" hidden><h2>Aloqa rejasi</h2><label>Qo‘ng‘iroqlar limiti<input type="number" required id="calls" min="1" max="10000" step="1" value="20"></label><p id="reach" role="status"></p><button class="compact" id="callList">Ro‘yxat · CSV</button><small>Ro‘yxat yuqori balli mijozlardan boshlanadi. Aloqa natija berishini alohida tajribada tekshiring.</small></section>`)
+$('#calls').oninput=batch
+
 function batch(){
  const limit=+$('#limit').value/100
  $('#cut').textContent=pct(limit);$('#save').hidden=!data.length
+
+ $('#outreach').hidden=!data.length
+
  if(!data.length){html('#batch','');return}
  const risk=data.filter(x=>x.p>=limit)
+
+ const cap=$('#calls'),valid=cap.checkValidity(),top=valid?risk.slice(0,cap.valueAsNumber):[]
+ $('#reach').textContent=valid?`Tanlandi ${top.length} / ${risk.length} · Qamrov ${risk.length?pct(top.length/risk.length):'—'} · Ro‘yxatdagi o‘rtacha xavf ${top.length?pct(top.reduce((a,x)=>a+x.p,0)/top.length):'—'}`:'1 dan 10 000 gacha butun son kiriting.'
+ $('#callList').disabled=!top.length
+ $('#callList').onclick=()=>csv('outreach.csv',top.map((row,i)=>({priority:i+1,...row,threshold:limit})))
+
  html('#batch',`<div class="grid3">${stat('Mijozlar',data.length)+stat('Yuqori xavf',risk.length)+stat('O‘rtacha ehtimol',pct(data.reduce((a,x)=>a+x.p,0)/data.length))}</div><br>`+m.choices.Contract.map(k=>{let v=data.filter(r=>r.contract===k);return v.length?bar(k+' · '+v.length+' mijoz',v.reduce((a,x)=>a+x.p,0)/v.length):''}).join('')+table(['Qator','Shartnoma','Ehtimol','Holat'],data.slice(0,100).map(r=>[r.row,r.contract,pct(r.p),r.p>=limit?'Yuqori':'Past'])))
 }
 f.oninput=render;f.onsubmit=action(render);f.onreset=()=>setTimeout(render)
