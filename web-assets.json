@@ -5,7 +5,9 @@
   "files": [
     "README.md",
     "app.js",
+    "assist.js",
     "common.css",
+    "finish.css",
     "index.html",
     "papaparse-license.txt",
     "papaparse.min.js",
