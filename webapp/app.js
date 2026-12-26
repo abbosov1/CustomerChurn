@@ -4,6 +4,12 @@ html('#work',`<div class="split"><form class="panel stack" id="profile"><div cla
 <section class="panel stack" id="result"></section></div>
 <div class="panel stack"><div class="between"><h2>Mijozlar bo‘yicha tahlil</h2><button id="sample" class="light sm">CSV namunasini yuklash</button></div><small>Namuna jadvaldagi oltita ustundan foydalaning. Ism yoki telefon raqami kerak emas.</small>
 <label>CSV · 10 000 qatorgacha<input type="file" id="file" accept=".csv"></label><label>Yuqori xavf chegarasi · <output id="cut"></output><input type="range" id="limit" value="60" min="30" max="95"></label><div id="batch"></div><button id="save" hidden>Natijani CSV saqlash</button></div>`)
+if(m.calibration?.length){
+ const rows=m.calibration.map(r=>[pct(r.lower)+'–'+pct(r.lower+.1),r.count,pct(r.predicted,2),pct(r.observed,2)])
+ $('#work').insertAdjacentHTML('beforeend',`<details><summary>Sinovdagi kalibrlash · ${m.metrics.test} mijoz</summary>
+  ${table(['Oraliq','Mijozlar','O‘rtacha prognoz','Haqiqiy ulush'],rows)}
+  <small>Jadval test to‘plamiga tegishli. Mijozlar kam bo‘lgan guruhlarda ulush o‘zgaruvchan.</small></details>`)
+}
 const f=$('#profile')
 for(const k of cats)f.elements[k].querySelectorAll('option').forEach(o=>o.defaultSelected=o.value===m.sample[k])
 let data=[]

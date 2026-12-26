@@ -17,8 +17,45 @@ CATS = ["Contract", "InternetService", "TechSupport", "PaperlessBilling"]
 NUM = ["tenure", "MonthlyCharges"]
 
 
+def export_parameters(model):
+    """Collapse fitted standardization into raw feature coefficients."""
+    pre, classifier = model.steps[0][1], model.steps[1][1]
+    categories = pre.named_transformers_["cat"].categories_
+    scaler = pre.named_transformers_["num"]
+    weights = classifier.coef_[0]
+    beta = weights[-len(NUM):] / scaler.scale_
+    terms, offset = {}, 0
+    for name, labels in zip(CATS, categories):
+        terms[name] = dict(zip(labels, weights[offset:offset + len(labels)].tolist()))
+        offset += len(labels)
+    return dict(
+        terms=terms,
+        beta=beta.tolist(),
+        offset=float(classifier.intercept_[0] - beta @ scaler.mean_),
+        choices={key: list(values) for key, values in zip(CATS, categories)},
+    )
+
+
+def reliability(labels, probabilities):
+    """Fixed probability bands on held-out rows only, including p == 1."""
+    y = np.asarray(labels)
+    bands = np.minimum((probabilities * 10).astype(int), 9)
+    rows = []
+    for i in range(10):
+        keep = bands == i
+        if keep.any():
+            rows.append(dict(
+                lower=i / 10, count=int(keep.sum()),
+                predicted=float(probabilities[keep].mean()),
+                observed=float(y[keep].mean()),
+            ))
+    return rows
+
+
 def train():
     df = pd.read_csv(DATA / "telco.csv")
+    if not df.Churn.isin(["Yes", "No"]).all():
+        raise ValueError("Churn must be Yes or No")
     X = df[CATS + NUM]
     y = (df.Churn == "Yes").astype(int)
     a, b, c, d = train_test_split(X, y, test_size=0.2, stratify=y, random_state=23)
@@ -42,16 +79,17 @@ def train():
                 float(brier_score_loss(d, np.repeat(c.mean(), len(d)))), 4
             ),
         },
-        choices={k: sorted(X[k].unique()) for k in CATS},
+        **export_parameters(model),
+        calibration=reliability(d, pred),
         sample=X.iloc[0].to_dict(),
     )
 
 
 def score(profile):
-    model = joblib.load(DATA / "model.joblib")
     row = {k: profile[k] for k in CATS + NUM}
     if (
-        not 0 <= float(row["tenure"]) <= 72
+        not float(row["tenure"]).is_integer()
+        or not 0 <= float(row["tenure"]) <= 72
         or not 18 <= float(row["MonthlyCharges"]) <= 120
     ):
         raise ValueError("Muddat yoki to‘lov kuzatilgan oraliqdan tashqarida")
@@ -59,6 +97,7 @@ def score(profile):
         row["TechSupport"] == "No internet service"
     ):
         raise ValueError("Internet va texnik yordam tanlovlarini tekshiring")
+    model = joblib.load(DATA / "model.joblib")
     frame = pd.DataFrame(
         [row]
         + [dict(row, Contract=v) for v in ["Month-to-month", "One year", "Two year"]]

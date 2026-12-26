@@ -39,3 +39,13 @@ python experiment.py
 ## Manbalar
 
 - [data/telco.csv](https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv)
+
+## Modelni brauzerga chiqarish va kalibrlash
+
+Tajriba endi `runs/report.json` ichiga kategoriyalar, koeffitsiyentlar va testdagi ehtimol guruhlarini yozadi. `python experiment.py` dan so‘ng natijani tekshirib, kerak bo‘lsa `cp runs/report.json webapp/report.json` orqali mahalliy ilovaga o‘tkazing. “Sinovdagi kalibrlash” bo‘limi prognoz bilan haqiqiy ulushni solishtiradi. Muddat butun oy bo‘lishi kerak.
+
+200 ta sun’iy profilda eksport va scikit-learn natijasi 12 kasr xonasigacha mosligi tekshirildi. Amaldagi IBM Telco modeli almashtirilmadi. Avvalgi hisobotda yangi jadval yo‘q.
+
+```bash
+python -m unittest test_churn
+```
