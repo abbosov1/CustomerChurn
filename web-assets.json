@@ -6,6 +6,7 @@
     "README.md",
     "app.js",
     "assist.js",
+    "churn-score.mjs",
     "common.css",
     "finish.css",
     "index.html",
