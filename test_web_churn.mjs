@@ -63,3 +63,94 @@ test('shipped aggregate metadata is consistent with the historical sample size',
  assert.equal(m.calibration.reduce((n,r)=>n+r.count,0),m.metrics.test)
  assert(m.calibration.every(r=>r.count>0&&r.predicted>=r.lower&&r.predicted<=r.lower+.1&&r.observed>=0&&r.observed<=1))
 })
+
+
+// Use the same bundled Papa parser and browser helper as the actual upload.
+const bundled={exports:{}}
+Function('module','exports',readFileSync(new URL('./webapp/papaparse.min.js',import.meta.url),'utf8'))(bundled,bundled.exports)
+const papa=bundled.exports
+const toolsURI='data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('./webapp/tools.js',import.meta.url),'utf8')).toString('base64')
+const {readCSV}=await import(toolsURI)
+globalThis.Papa=papa
+const csvFile=input=>({size:Buffer.byteLength(input),text:async()=>input})
+const header='Contract,InternetService,TechSupport,PaperlessBilling,tenure,MonthlyCharges,Note'
+const low='Two year,DSL,Yes,No,72,25,"fictional\nmultiline"'
+const high='Month-to-month,Fiber optic,No,Yes,0,120,fictional'
+const bad='Month-to-month,DSL,BAD,Yes,10,60,fictional'
+const fixture=[header,low,',,,,,,',' ',high,bad,''].join('\r\n')
+test('real CSV upload retains original logical record positions, including blank records',async()=>{
+ const legacy=await readCSV(csvFile(fixture))
+ const {rows,recordNumbers}=await readCSV(csvFile(fixture),10000,{sourceRecords:true})
+ assert.deepEqual(rows,legacy)
+ assert.deepEqual(recordNumbers,[1,4,5])
+ assert.equal(rows[0].Note,'fictional\nmultiline')
+ const before=scoreRows(m,legacy),after=scoreRows(m,rows,recordNumbers)
+ assert.deepEqual(before.scored.map(r=>r.row),[2,1])
+ assert.deepEqual(after.scored.map(r=>r.row),[4,1])
+ assert.deepEqual(after.scored.map(r=>r.p),before.scored.map(r=>r.p))
+ assert.equal(after.rejected[0].row,5)
+ assert.equal(after.rejected[0].reason,before.rejected[0].reason)
+ assert.equal(before.rejected[0].row,3)
+ assert.equal(after.scored.filter(r=>r.p>=.6)[0].row,4)
+ assert.throws(()=>scoreRows(m,rows,[1,1,2]))
+ assert.throws(()=>scoreRows(m,rows,[1,4]))
+ assert.throws(()=>scoreRows(m,rows,new Array(rows.length)))
+})
+test('source numbering handles common CSV variants without changing content or validation',async()=>{
+ for(const sep of [',',';','\t']){
+  const h=header.replaceAll(',',sep),a=low.replaceAll(',',sep),b=high.replaceAll(',',sep)
+  for(const newline of ['\n','\r\n']){
+   // Leading blank records before the header do not enter data numbering.
+   const f=csvFile('\ufeff'+['',h,a,sep.repeat(6),b,''].join(newline))
+   const out=await readCSV(f,10000,{sourceRecords:true})
+   assert.deepEqual(out.recordNumbers,[1,3])
+   assert.deepEqual(out.rows,await readCSV(f))
+   assert.deepEqual(scoreRows(m,out.rows,out.recordNumbers).scored.map(x=>x.row),[3,1])
+  }
+ }
+ for(const input of [header+'\n',header+'\n'+low+'\nwrong,count',header+',Contract\n'+low+',Two year']){
+  await assert.rejects(readCSV(csvFile(input),10000,{sourceRecords:true}))
+ }
+ await assert.rejects(readCSV(csvFile(fixture),2,{sourceRecords:true}))
+ const allValid=await readCSV(csvFile([header,low,high].join('\n')),10000,{sourceRecords:true})
+ assert.deepEqual(allValid.recordNumbers,[1,2])
+ assert.deepEqual(scoreRows(m,allValid.rows,allValid.recordNumbers),scoreRows(m,allValid.rows))
+ const supplied=await readCSV(csvFile([header+',row',low+',99',',,,,,,,',high+',1'].join('\n')),10000,{sourceRecords:true})
+ assert.deepEqual(supplied.recordNumbers,[1,3]);assert.deepEqual(scoreRows(m,supplied.rows,supplied.recordNumbers).scored.map(r=>r.row),[3,1])
+})
+test('actual app download handlers retain source numbers on both CSV exports',async()=>{
+ const nodes=new Map(),make=()=>({value:'',innerHTML:'',textContent:'',options:[],checkValidity:()=>true,insertAdjacentHTML(){},querySelectorAll:()=>[]})
+ const get=s=>{if(!nodes.has(s))nodes.set(s,make());return nodes.get(s)}
+ const profile=get('#profile')
+ profile.elements=Object.fromEntries(Object.keys(m.choices).map(k=>[k,make()]))
+ Object.assign(profile,profile.elements)
+ profile.InternetService.value=base.InternetService
+ profile.TechSupport.value=base.TechSupport
+ get('#limit').value='60';get('#calls').valueAsNumber=20
+ let downloads=[],currentBlob
+ const previous={document:globalThis.document,fetch:globalThis.fetch,FormData:globalThis.FormData,create:URL.createObjectURL,revoke:URL.revokeObjectURL}
+ try{
+  globalThis.document={querySelector:get,createElement:()=>({click(){downloads.push({name:this.download,blob:currentBlob})}})}
+  globalThis.fetch=async()=>({ok:true,json:async()=>m})
+  globalThis.FormData=class{[Symbol.iterator](){return Object.entries(base)[Symbol.iterator]()}}
+  URL.createObjectURL=blob=>{currentBlob=blob;return 'blob:test'};URL.revokeObjectURL=()=>{}
+  const scoreURI='data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('./webapp/churn-score.mjs',import.meta.url),'utf8')).toString('base64')
+  const app=readFileSync(new URL('./webapp/app.js',import.meta.url),'utf8').replace("'./tools.js'",JSON.stringify(toolsURI)).replace("'./churn-score.mjs'",JSON.stringify(scoreURI))
+  await import('data:text/javascript;base64,'+Buffer.from(app).toString('base64'))
+  const upload=get('#file')
+  await upload.onchange({target:{files:[csvFile(fixture)]},currentTarget:upload,preventDefault(){}})
+  assert.match(get('#batch').innerHTML,/<td>4<\/td>/)
+  assert.match(get('#batch').innerHTML,/<td>5<\/td>/)
+  assert.equal(get('#save').hidden,false);assert.equal(get('#callList').disabled,false)
+  get('#save').onclick();get('#callList').onclick()
+  const [batch,reach]=await Promise.all(downloads.map(async d=>({name:d.name,rows:papa.parse(await d.blob.text(),{header:true,skipEmptyLines:true}).data})))
+  assert.equal(batch.name,'churn.csv');assert.equal(reach.name,'outreach.csv')
+  assert.deepEqual(batch.rows.map(r=>r.row),['4','1','5'])
+  assert.equal(batch.rows[2].status,'abstained');assert.equal(batch.rows[2].p,'')
+  assert.deepEqual(reach.rows.map(r=>r.row),['4'])
+  assert.equal(reach.rows[0].priority,'1')
+ } finally {
+  globalThis.document=previous.document;globalThis.fetch=previous.fetch;globalThis.FormData=previous.FormData
+  URL.createObjectURL=previous.create;URL.revokeObjectURL=previous.revoke
+ }
+})
