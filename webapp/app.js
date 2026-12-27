@@ -3,7 +3,7 @@ import {infer as predict,scoreRows,thresholdReference} from './churn-score.mjs'
 const m=await load('report.json'),labels={Contract:'Shartnoma',InternetService:'Internet turi',TechSupport:'Texnik yordam',PaperlessBilling:'Elektron hisob'},cats=Object.keys(m.choices)
 html('#work',`<div class="split"><form class="panel stack" id="profile"><div class="between"><h2>Mijoz profili</h2><button class="light sm" type="reset">Tiklash</button></div><div class="fields">${cats.map(k=>select(labels[k],k,m.choices[k])).join('')}${field('Muddat · oy','tenure',12,0,72)}${field('Oylik to‘lov · USD','MonthlyCharges',65,18,120,.01)}</div><button>Baholash →</button><small>Maydonlarni o‘zgartirganda natija avtomatik yangilanadi.</small></form>
 <section class="panel stack" id="result"></section></div>
-<div class="panel stack"><div class="between"><h2>Mijozlar bo‘yicha tahlil</h2><button id="sample" class="light sm">CSV namunasini yuklash</button></div><small>Namuna jadvaldagi oltita ustundan foydalaning. Ism yoki telefon raqami kerak emas. Noto‘g‘ri yoki yetishmayotgan qiymatli qatorlar baholanmaydi va alohida ko‘rsatiladi.</small>
+<div class="panel stack"><div class="between"><h2>Mijozlar bo‘yicha tahlil</h2><button id="sample" class="light sm">CSV namunasini yuklash</button></div><small>Namuna jadvaldagi oltita ustundan foydalaning. Ism yoki telefon raqami kerak emas. Noto‘g‘ri yoki yetishmayotgan qiymatli qatorlar baholanmaydi va alohida ko‘rsatiladi. Qator raqami — CSV sarlavhasidan keyingi asl yozuv tartibi (bo‘sh yozuvlar ham sanaladi, qo‘shtirnoq ichidagi yangi qator bitta yozuv).</small>
 <label>CSV · 10 000 qatorgacha<input type="file" id="file" accept=".csv"></label><label>Tanlangan yuqori xavf chegarasi · <output id="cut"></output><input type="range" id="limit" value="60" min="30" max="95"></label><small>60% — boshlang‘ich sozlama. Chegara biznes xarajatlari yoki aloqa natijasini hisoblamaydi.</small><div id="batch"></div><button id="save" hidden>Natijani CSV saqlash</button></div>`)
 if(m.calibration?.length){
  const rows=m.calibration.map(r=>[pct(r.lower)+'–'+pct(r.lower+.1),r.count,pct(r.predicted,2),pct(r.observed,2)])
@@ -65,9 +65,9 @@ $('#file').onchange=action(async e=>{
  const id=++uploadId
  data=[];rejected=[];batch()
  try {
-  const rows=await readCSV(e.target.files[0])
+  const {rows,recordNumbers}=await readCSV(e.target.files[0],10000,{sourceRecords:true})
   if(id!==uploadId)return
-  const result=scoreRows(m,rows)
+  const result=scoreRows(m,rows,recordNumbers)
   data=result.scored;rejected=result.rejected
   batch();notice('Tahlil yakunlandi. Baholandi: '+data.length+'; baholanmagan: '+rejected.length+'.',!!rejected.length)
  } catch(error) {
