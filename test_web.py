@@ -20,6 +20,7 @@ class Release(unittest.TestCase):
                 u=f"http://127.0.0.1:{srv.server_port}/"
                 with urlopen(u,timeout=5) as r:self.assertIn(b"app.js",r.read())
                 with urlopen(u+"app.js",timeout=5) as r:self.assertIn("javascript",r.headers['Content-Type'])
+                with urlopen(u+"churn-score.mjs",timeout=5) as r:self.assertIn("javascript",r.headers['Content-Type'])
                 with self.assertRaises(HTTPError):urlopen(u+"../sources.json",timeout=5)
             finally:srv.shutdown()
 if __name__=="__main__":unittest.main()

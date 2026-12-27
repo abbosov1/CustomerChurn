@@ -40,3 +40,30 @@ class ChurnExport(unittest.TestCase):
                 self.assertAlmostEqual(1/(1+np.exp(-logit)),target,places=12)
             with self.assertRaises(ValueError):
                 churn.score(dict(result["sample"],tenure=1.5))
+            row = result["sample"]
+            actual = churn.score(row)
+            self.assertEqual(actual, churn.score(dict(row, tenure=str(row["tenure"]), MonthlyCharges=str(row["MonthlyCharges"]))))
+            self.assertAlmostEqual(actual["probability"], fitted.predict_proba(pd.DataFrame([row]))[0,1], places=4)
+
+    def test_boundary_validation(self):
+        profile = {
+            "Contract":"Month-to-month", "InternetService":"DSL",
+            "TechSupport":"No", "PaperlessBilling":"Yes",
+            "tenure":12, "MonthlyCharges":65.0,
+        }
+        self.assertEqual(churn.validate_profile(profile),
+                         churn.validate_profile(dict(profile, tenure="12", MonthlyCharges="65.00")))
+        for key, values in {
+            "tenure": ["0x10", "1e1", "", None, True, np.bool_(True), 12.5, -1, 73, 10**500, float("nan")],
+            "MonthlyCharges": ["0x40", "", None, False, "Infinity", 17.9, 120.1],
+            "TechSupport": ["No internet service", "UNKNOWN", None],
+            "Contract": ["Unknown", None],
+        }.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    with self.assertRaises(ValueError):
+                        churn.score(dict(profile, **{key:value}))
+        missing = dict(profile)
+        del missing["MonthlyCharges"]
+        with self.assertRaises(ValueError):
+            churn.score(missing)

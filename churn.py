@@ -1,6 +1,7 @@
 """Churn benchmark with a user-editable profile and model-based sensitivity analysis."""
 
 from pathlib import Path
+import re
 
 import joblib
 import numpy as np
@@ -85,18 +86,57 @@ def train():
     )
 
 
-def score(profile):
-    row = {k: profile[k] for k in CATS + NUM}
+_DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
+_ALLOWED = {
+    "Contract": ("Month-to-month", "One year", "Two year"),
+    "InternetService": ("DSL", "Fiber optic", "No"),
+    "TechSupport": ("Yes", "No", "No internet service"),
+    "PaperlessBilling": ("Yes", "No"),
+}
+
+
+def _decimal(value, name):
+    if isinstance(value, str) and _DECIMAL.fullmatch(value.strip()):
+        value = float(value)
     if (
-        not float(row["tenure"]).is_integer()
-        or not 0 <= float(row["tenure"]) <= 72
-        or not 18 <= float(row["MonthlyCharges"]) <= 120
+        isinstance(value, (bool, np.bool_))
+        or not isinstance(value, (int, float, np.integer, np.floating))
+    ):
+        raise ValueError(f"{name}: oddiy o‘nlik son kiriting")
+    try:
+        value = float(value)
+    except (OverflowError, ValueError):
+        raise ValueError(f"{name}: oddiy o‘nlik son kiriting") from None
+    if not np.isfinite(value):
+        raise ValueError(f"{name}: oddiy o‘nlik son kiriting")
+    return value
+
+
+def validate_profile(profile):
+    """Normalize explicit decimal input, rejecting unsupported/missing values."""
+    row = {}
+    for key in CATS:
+        value = profile.get(key)
+        if not isinstance(value, str) or value not in _ALLOWED[key]:
+            raise ValueError(f"{key} ustunidagi qiymatni tekshiring")
+        row[key] = value
+    for key in NUM:
+        row[key] = _decimal(profile.get(key), key)
+    if (
+        not row["tenure"].is_integer()
+        or not 0 <= row["tenure"] <= 72
+        or not 18 <= row["MonthlyCharges"] <= 120
     ):
         raise ValueError("Muddat yoki to‘lov kuzatilgan oraliqdan tashqarida")
     if (row["InternetService"] == "No") != (
         row["TechSupport"] == "No internet service"
     ):
         raise ValueError("Internet va texnik yordam tanlovlarini tekshiring")
+    return row
+
+
+def score(profile):
+    row = validate_profile(profile)
     model = joblib.load(DATA / "model.joblib")
     frame = pd.DataFrame(
         [row]
