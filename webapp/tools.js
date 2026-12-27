@@ -8,7 +8,35 @@ export function action(fn){return async function(e){e?.preventDefault();const el
 export async function load(f){let r=await fetch(f);if(!r.ok)throw Error(f+' ochilmadi');return r.json()}
 export function save(name,text){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
 export function csv(file,arr){save(file,'\ufeff'+Papa.unparse(arr,{escapeFormulae:true}))}
-export async function readCSV(f,limit=10000){if(!f||f.size>8e6)throw Error('8 MB gacha CSV tanlang');let p=Papa.parse(await f.text(),{header:true,skipEmptyLines:'greedy',transformHeader:s=>s.trim(),delimitersToGuess:[',',';','\t']});if(p.errors.length||p.meta.renamedHeaders||!p.data.length||p.data.length>limit)throw Error('CSV ustunlari va qatorlarini tekshiring. Chegara '+limit+' qator.');return p.data}
+export async function readCSV(f,limit=10000,{sourceRecords=false}={}){
+ if(!f||f.size>8e6)throw Error('8 MB gacha CSV tanlang')
+ const input=await f.text(),p=Papa.parse(input,{header:true,skipEmptyLines:'greedy',transformHeader:s=>s.trim(),delimitersToGuess:[',',';','\t']})
+ const invalid=()=>Error('CSV ustunlari va qatorlarini tekshiring. Chegara '+limit+' qator.')
+ if(p.errors.length||p.meta.renamedHeaders||!p.data.length||p.data.length>limit)throw invalid()
+ if(!sourceRecords)return p.data
+ // Keep the existing validated, compacted data, but recover the source CSV
+ // logical record number before empty records were removed. Quoted newlines
+ // belong to one record. Use the already detected separator/newline.
+ const recordNumbers=[]
+ let seenHeader=false,record=0,failed=false
+ Papa.parse(input,{header:false,skipEmptyLines:false,delimiter:p.meta.delimiter,newline:p.meta.linebreak,
+  step(result,parser){
+   if(result.errors.length){failed=true;parser.abort();return}
+   const nonempty=result.data.join('').trim()!==''
+   if(!seenHeader){seenHeader=nonempty;return}
+   record++
+   if(nonempty){
+    const expected=p.data[recordNumbers.length],fields=p.meta.fields
+    if(!expected||result.data.length!==fields.length||!result.data.every((value,i)=>value===expected[fields[i]])){
+     failed=true;parser.abort();return
+    }
+    recordNumbers.push(record)
+   }
+  }
+ })
+ if(failed||!seenHeader||recordNumbers.length!==p.data.length)throw invalid()
+ return {rows:p.data,recordNumbers}
+}
 export function score(m,x){
  let result=m.base;
  for(const tree of m.trees){let t=tree[0];while(t.length>1)t=tree[x[t[0]]<=t[1]?t[2]:t[3]];result+=t[0]}
