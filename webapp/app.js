@@ -1,15 +1,23 @@
 import {$,html,table,action,bar,load,readCSV,stat,notice,n,csv,pct,field,select} from './tools.js'
-import {infer as predict,scoreRows} from './churn-score.mjs'
+import {infer as predict,scoreRows,thresholdReference} from './churn-score.mjs'
 const m=await load('report.json'),labels={Contract:'Shartnoma',InternetService:'Internet turi',TechSupport:'Texnik yordam',PaperlessBilling:'Elektron hisob'},cats=Object.keys(m.choices)
 html('#work',`<div class="split"><form class="panel stack" id="profile"><div class="between"><h2>Mijoz profili</h2><button class="light sm" type="reset">Tiklash</button></div><div class="fields">${cats.map(k=>select(labels[k],k,m.choices[k])).join('')}${field('Muddat · oy','tenure',12,0,72)}${field('Oylik to‘lov · USD','MonthlyCharges',65,18,120,.01)}</div><button>Baholash →</button><small>Maydonlarni o‘zgartirganda natija avtomatik yangilanadi.</small></form>
 <section class="panel stack" id="result"></section></div>
 <div class="panel stack"><div class="between"><h2>Mijozlar bo‘yicha tahlil</h2><button id="sample" class="light sm">CSV namunasini yuklash</button></div><small>Namuna jadvaldagi oltita ustundan foydalaning. Ism yoki telefon raqami kerak emas. Noto‘g‘ri yoki yetishmayotgan qiymatli qatorlar baholanmaydi va alohida ko‘rsatiladi.</small>
-<label>CSV · 10 000 qatorgacha<input type="file" id="file" accept=".csv"></label><label>Tanlangan yuqori xavf chegarasi · <output id="cut"></output><input type="range" id="limit" value="60" min="30" max="95"></label><div id="batch"></div><button id="save" hidden>Natijani CSV saqlash</button></div>`)
+<label>CSV · 10 000 qatorgacha<input type="file" id="file" accept=".csv"></label><label>Tanlangan yuqori xavf chegarasi · <output id="cut"></output><input type="range" id="limit" value="60" min="30" max="95"></label><small>60% — boshlang‘ich sozlama. Chegara biznes xarajatlari yoki aloqa natijasini hisoblamaydi.</small><div id="batch"></div><button id="save" hidden>Natijani CSV saqlash</button></div>`)
 if(m.calibration?.length){
  const rows=m.calibration.map(r=>[pct(r.lower)+'–'+pct(r.lower+.1),r.count,pct(r.predicted,2),pct(r.observed,2)])
  $('#work').insertAdjacentHTML('beforeend',`<details><summary>Sinovdagi kalibrlash · ${m.metrics.test} mijoz</summary>
   ${table(['Oraliq','Mijozlar','O‘rtacha prognoz','Haqiqiy ulush'],rows)}
   <small>Jadval test to‘plamiga tegishli. Mijozlar kam bo‘lgan guruhlarda ulush o‘zgaruvchan.</small></details>`)
+}
+const reference=thresholdReference(m)
+if(reference){
+ const row=(label,r)=>[label,r.cutoff_pct+'%',r.flagged+' / '+r.rows,pct(r.precision),pct(r.recall),pct(r.f1),r.fp,r.fn]
+ const rows=[row('Boshlang‘ich',reference.historical_test.default),row('F1 etalon',reference.historical_test.reference)]
+ $('#work').insertAdjacentHTML('beforeend',`<details><summary>Chegara taqqoslash · tarixiy sinov</summary>
+ ${table(['Variant','Chegara','Yuqori deb belgilangan','Precision','Recall','F1','Noto‘g‘ri ogohlantirish','O‘tkazib yuborilgan'],rows)}
+ <small>F1 etalon ${reference.selected_pct}% faqat o‘qitish qismidagi 5 ta stratifikatsiya qilingan fold orqali tanlandi. Jadvalda avvalgi ajratilgan sinov natijalari ko‘rsatilgan. Precision — belgilanganlar ichida haqiqiy ketganlar ulushi; Recall — haqiqiy ketganlarning qanchasi belgilangan. F1 ularning muvozanatini o‘lchaydi. Bu biznes uchun tavsiya yoki yangi ma’lumotdagi kafolat emas. Boshlang‘ich 60% o‘zgarmagan; aloqa sig‘imi va xarajatlariga qarab chegarani mustaqil tanlang.</small></details>`)
 }
 const f=$('#profile')
 for(const k of cats)f.elements[k].querySelectorAll('option').forEach(o=>o.defaultSelected=o.value===m.sample[k])
