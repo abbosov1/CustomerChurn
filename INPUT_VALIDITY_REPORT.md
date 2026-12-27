@@ -16,6 +16,10 @@ On 2026-12-27 `python experiment.py` reproduced the repository's original IBM Te
 
 The 60% default is a user-adjustable operational cutoff, not a validation-optimized decision threshold. The displayed probability is a model estimate, not an individual guarantee. Input bounds reject obvious unsupported values, not all out-of-domain profiles. Assess calibration, decision thresholds, and representative independent cohorts before operational use; the original test set must not be used to tune cutoffs. Contract scenarios remain correlations, not treatment effects.
 
+## Executed smoke checks
+
+Candidate code on 2026-12-27: 5/5 Python tests (`test_churn test_web`) and 3/3 Node tests passed, including the HTTP root and imported module responses. With the fitted model from the checksum-verified local IBM experiment, scoring the shipped demo profile using numeric inputs and ordinary decimal strings both returned 0.4645. This is a local entry-point smoke test, not a report of newly improved AUC. The interactive browser upload was not independently verified.
+
 ## Reproduce
 ```bash
 python -m pip install -r requirements.txt
