@@ -9,7 +9,7 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, cross_val_predict, train_test_split
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
@@ -53,6 +53,65 @@ def reliability(labels, probabilities):
     return rows
 
 
+# The reference grid matches the browser's existing 30–95% slider.
+CUTOFFS = tuple(range(30, 96))
+DEFAULT_CUTOFF = 60
+OOF_FOLDS = 5
+OOF_SEED = 41
+
+
+def threshold_metrics(labels, probabilities, cutoff_pct):
+    """Binary classification statistics at the exact displayed cutoff."""
+    y, p = np.asarray(labels), np.asarray(probabilities)
+    if (y.ndim != 1 or p.shape != y.shape or len(y) == 0
+            or not np.isin(y, [0, 1]).all() or not np.isfinite(p).all()
+            or np.any((p < 0) | (p > 1)) or cutoff_pct not in CUTOFFS):
+        raise ValueError("Invalid threshold evaluation data")
+    actual, flagged = y == 1, p >= cutoff_pct / 100
+    tp = int(np.sum(actual & flagged))
+    fp = int(np.sum(~actual & flagged))
+    fn = int(np.sum(actual & ~flagged))
+    tn = int(np.sum(~actual & ~flagged))
+    return dict(
+        cutoff_pct=int(cutoff_pct), rows=len(y), tp=tp, fp=fp, fn=fn, tn=tn,
+        precision=tp / (tp + fp) if tp + fp else 0.0,
+        recall=tp / (tp + fn) if tp + fn else 0.0,
+        f1=2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else 0.0,
+        flagged=tp + fp,
+        flag_rate=(tp + fp) / len(y),
+    )
+
+
+def choose_cutoff(labels, probabilities):
+    """Select using only out-of-fold training predictions; prefer fewer flags on ties."""
+    return max(
+        (threshold_metrics(labels, probabilities, cutoff) for cutoff in CUTOFFS),
+        key=lambda result: (result["f1"], result["cutoff_pct"]),
+    )["cutoff_pct"]
+
+
+def threshold_report(model, train_features, train_labels, test_labels, test_probabilities):
+    """Reference selection on training OOF; retrospective test comparison only."""
+    if np.min(np.bincount(np.asarray(train_labels, dtype=int), minlength=2)) < OOF_FOLDS:
+        # A custom tiny dataset cannot support five stratified folds reliably.
+        return None
+    cv = StratifiedKFold(n_splits=OOF_FOLDS, shuffle=True, random_state=OOF_SEED)
+    oof = cross_val_predict(model, train_features, train_labels, cv=cv,
+                            method="predict_proba", n_jobs=1)[:, 1]
+    selected = choose_cutoff(train_labels, oof)
+    def comparison(y, p):
+        return {
+            "default": threshold_metrics(y, p, DEFAULT_CUTOFF),
+            "reference": threshold_metrics(y, p, selected),
+        }
+    return dict(
+        method="train_oof_f1", folds=OOF_FOLDS, seed=OOF_SEED,
+        grid_pct=[CUTOFFS[0], CUTOFFS[-1], 1], selected_pct=selected,
+        validation=comparison(train_labels, oof),
+        historical_test=comparison(test_labels, test_probabilities),
+    )
+
+
 def train():
     df = pd.read_csv(DATA / "telco.csv")
     if not df.Churn.isin(["Yes", "No"]).all():
@@ -82,6 +141,7 @@ def train():
         },
         **export_parameters(model),
         calibration=reliability(d, pred),
+        thresholds=threshold_report(model, a, c, d, pred),
         sample=X.iloc[0].to_dict(),
     )
 
