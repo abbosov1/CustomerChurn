@@ -29,3 +29,21 @@ export function scoreRows(m, rows) {
   scored.sort((a,b)=>b.p-a.p || a.row-b.row)
   return {scored,rejected}
 }
+
+// Optional diagnostic; never changes inference or the default operational slider.
+export function thresholdReference(m) {
+  const t=m.thresholds, selected=t?.selected_pct, testRows=m.metrics?.test, records=m.metrics?.records
+  if (t?.method!=='train_oof_f1' || t.folds!==5 || !Number.isInteger(selected) || selected<30 || selected>95 ||
+      !Number.isSafeInteger(testRows) || !Number.isSafeInteger(records) || testRows<=0 || records<=testRows) return null
+  function valid(r,cutoff,rows) {
+    if (!r || r.cutoff_pct!==cutoff || r.rows!==rows) return false
+    const counts=[r.tp,r.fp,r.fn,r.tn]
+    if (!counts.every(v=>Number.isSafeInteger(v)&&v>=0) || counts.reduce((a,b)=>a+b,0)!==rows || r.flagged!==r.tp+r.fp) return false
+    const ratios=[r.flagged?r.tp/r.flagged:0,r.tp+r.fn?r.tp/(r.tp+r.fn):0,
+      2*r.tp+r.fp+r.fn?2*r.tp/(2*r.tp+r.fp+r.fn):0,r.flagged/rows]
+    return [r.precision,r.recall,r.f1,r.flag_rate].every((p,i)=>Number.isFinite(p)&&Math.abs(p-ratios[i])<1e-10)
+  }
+  for(const [partition,rows] of [[t.validation,records-testRows],[t.historical_test,testRows]])
+    if (!valid(partition?.default,60,rows) || !valid(partition?.reference,selected,rows)) return null
+  return t
+}
