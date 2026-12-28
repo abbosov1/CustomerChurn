@@ -74,8 +74,11 @@ $('#file').onchange=action(async e=>{
   if(id===uploadId)notice(error.message,true)
  }
 })
-$('#save').onclick=()=>csv('churn.csv',[
- ...data.map(x=>({...x,highRisk:x.p>=+$('#limit').value/100,status:'scored',reason:''})),
- ...rejected.map(x=>({row:x.row,contract:'',p:'',highRisk:'',status:'abstained',reason:x.reason}))
-])
+$('#save').onclick=()=>{
+ const threshold=+$('#limit').value/100
+ csv('churn.csv',[
+  ...data.map(x=>({...x,highRisk:x.p>=threshold,status:'scored',reason:'',threshold})),
+  ...rejected.map(x=>({row:x.row,contract:'',p:'',highRisk:'',status:'abstained',reason:x.reason,threshold}))
+ ])
+}
 batch();render()

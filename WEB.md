@@ -6,6 +6,8 @@ Bir mijoz profilini yoki CSV ro‘yxatini baholang. Shartnoma ssenariylarini sol
 
 Score a profile or CSV, compare contract scenarios and segment customers by predicted churn risk.
 
+The `churn.csv` export records the selected decision cutoff as its final `threshold` column (a fraction, e.g. `0.6` = 60%), including on abstained rows. `highRisk` uses this same cutoff; abstained rows have no score or risk flag.
+
 ## Run the web app
 
 Python 3.11+ and curl are sufficient. Run from the repository root.
