@@ -1,5 +1,11 @@
 # Loyiha yangiliklari
 
+## 2026-12-28 · Alohida Iranian Churn tadqiqoti
+
+Rasmiy UCI datasetida (3 150 qator) alohida LogisticRegression modeli sinovdan o‘tdi. Testda 631 qator va 99 ketgan mijoz; 10% sig‘im (63 mijoz) bo‘yicha model 55 tasini, doimiy bazaviy model 15 tasini tanladi. AP 0.7921, Brier 0.06565; ehtimol kalibrlashi mukammal emas. Bu IBM modeli yoki real saqlab qolish samaradorligini isbotlamaydi. Amaldagi model, trening, veb demo o‘zgarmadi.
+
+Takrorlash uchun [alohida hisobot](IRANIAN_CHURN_EVALUATION.md) dagi SHA-256 nazoratli mahalliy arxiv va `python iranian_churn_evaluation.py --archive /path/to/iranian-churn.zip` buyrug‘idan foydalaning. `python -m unittest -v test_iranian_churn` guruhlar, sig‘im, teng ball tartibi va bazaviy metrikani sun’iy ma’lumotda sinaydi. Dataset/fayl avtomatik yuklanmaydi va repoga qo‘shilmadi.
+
 ## 2026-12-28 · CSV qaror chegarasini saqlash
 
 `churn.csv` natijasiga `threshold` ustuni (0–1, masalan 0.6 = 60%) qo‘shildi. Baholanmagan qatorlarda ham chegara saqlanadi. 12 oylik, 65 USD bo‘lgan sinov profilida ehtimol 44.21%: 30% chegarada yuqori, 60% chegarada past xavf. Avval ikkala eksportda chegara ko‘rsatilmasdi; endi qaror qaysi chegarada olingani ma’lum.
