@@ -49,3 +49,7 @@ Tajriba endi `runs/report.json` ichiga kategoriyalar, koeffitsiyentlar va testda
 ```bash
 python -m unittest test_churn
 ```
+
+## Alohida Iranian Churn tadqiqoti
+
+[Oflayn tadqiqot hisoboti](IRANIAN_CHURN_EVALUATION.md) — boshqa tarixiy telekom datasetida alohida model va bazaviy usul, guruhlangan holdout, oldindan belgilangan 10% sig‘im. Amaldagi IBM modeli va veb demo o‘zgarmagan. Tajriba faqat foydalanuvchi bergan mahalliy rasmiy ZIP orqali ishga tushadi; avtomatik yuklash yo‘q.
