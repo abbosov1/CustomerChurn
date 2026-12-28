@@ -70,7 +70,7 @@ const bundled={exports:{}}
 Function('module','exports',readFileSync(new URL('./webapp/papaparse.min.js',import.meta.url),'utf8'))(bundled,bundled.exports)
 const papa=bundled.exports
 const toolsURI='data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('./webapp/tools.js',import.meta.url),'utf8')).toString('base64')
-const {readCSV}=await import(toolsURI)
+const {readCSV,csv}=await import(toolsURI)
 globalThis.Papa=papa
 const csvFile=input=>({size:Buffer.byteLength(input),text:async()=>input})
 const header='Contract,InternetService,TechSupport,PaperlessBilling,tenure,MonthlyCharges,Note'
@@ -149,6 +149,44 @@ test('actual app download handlers retain source numbers on both CSV exports',as
   assert.equal(batch.rows[2].status,'abstained');assert.equal(batch.rows[2].p,'')
   assert.deepEqual(reach.rows.map(r=>r.row),['4'])
   assert.equal(reach.rows[0].priority,'1')
+  const columns=['row','contract','p','highRisk','status','reason','threshold']
+  assert.deepEqual(Object.keys(batch.rows[0]),columns)
+  assert(batch.rows.every(r=>r.threshold==='0.6'))
+  assert.equal(reach.rows[0].threshold,'0.6')
+  assert.deepEqual(Object.keys(reach.rows[0]),['priority','row','contract','p','threshold'])
+
+  // Changing the decision threshold must leave model scores intact, but the
+  // threshold itself must travel with the resulting flags and abstentions.
+  const middle='Month-to-month,DSL,No,Yes,12,65,fictional'
+  await upload.onchange({target:{files:[csvFile([header,middle,bad].join('\n'))]},currentTarget:upload,preventDefault(){}})
+  const capture=async value=>{
+   get('#limit').value=value;get('#limit').oninput()
+   get('#save').onclick()
+   return papa.parse(await downloads.at(-1).blob.text(),{header:true,skipEmptyLines:true}).data
+  }
+  const at30=await capture('30'),at60=await capture('60')
+  assert.deepEqual(Object.keys(at30[0]),columns)
+  assert.deepEqual(Object.keys(at60[0]),columns)
+  const scored={row:'1',contract:base.Contract,p:String(infer(m,base)),status:'scored',reason:''}
+  assert.equal(infer(m,base),0.4421328365121647)
+  assert.deepEqual(at30[0],{...scored,highRisk:'true',threshold:'0.3'})
+  assert.deepEqual(at60[0],{...scored,highRisk:'false',threshold:'0.6'})
+  const rejected={row:'2',contract:'',p:'',highRisk:'',status:'abstained',reason:scoreRows(m,[{...base,TechSupport:'BAD'}]).rejected[0].reason}
+  assert.deepEqual(at30[1],{...rejected,threshold:'0.3'})
+  assert.deepEqual(at60[1],{...rejected,threshold:'0.6'})
+
+  // All-abstained exports include the same schema and policy snapshot.
+  await upload.onchange({target:{files:[csvFile([header,bad].join('\n'))]},currentTarget:upload,preventDefault(){}})
+  const abstained=await capture('95')
+  assert.deepEqual(Object.keys(abstained[0]),columns)
+  assert.deepEqual(abstained,[{...rejected,row:'1',threshold:'0.95'}])
+  assert.equal(get('#callList').disabled,true)
+
+  // The unchanged real CSV writer still protects spreadsheet formulas.
+  csv('escape-control.csv',[{...rejected,reason:'=1+1',threshold:.95}])
+  const escaped=papa.parse(await downloads.at(-1).blob.text(),{header:true}).data
+  assert.equal(escaped[0].reason,"'=1+1")
+  assert.equal(escaped[0].threshold,'0.95')
  } finally {
   globalThis.document=previous.document;globalThis.fetch=previous.fetch;globalThis.FormData=previous.FormData
   URL.createObjectURL=previous.create;URL.revokeObjectURL=previous.revoke
