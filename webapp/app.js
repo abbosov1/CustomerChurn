@@ -65,9 +65,9 @@ $('#file').onchange=action(async e=>{
  const id=++uploadId
  data=[];rejected=[];batch()
  try {
-  const {rows,recordNumbers}=await readCSV(e.target.files[0],10000,{sourceRecords:true})
+  const {rows,recordNumbers,rowErrors}=await readCSV(e.target.files[0],10000,{sourceRecords:true,recoverFieldCounts:true,requiredHeaders:[...cats,'tenure','MonthlyCharges']})
   if(id!==uploadId)return
-  const result=scoreRows(m,rows,recordNumbers)
+  const result=scoreRows(m,rows,recordNumbers,rowErrors)
   data=result.scored;rejected=result.rejected
   batch();notice('Tahlil yakunlandi. Baholandi: '+data.length+'; baholanmagan: '+rejected.length+'.',!!rejected.length)
  } catch(error) {
