@@ -8,34 +8,54 @@ export function action(fn){return async function(e){e?.preventDefault();const el
 export async function load(f){let r=await fetch(f);if(!r.ok)throw Error(f+' ochilmadi');return r.json()}
 export function save(name,text){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
 export function csv(file,arr){save(file,'\ufeff'+Papa.unparse(arr,{escapeFormulae:true}))}
-export async function readCSV(f,limit=10000,{sourceRecords=false}={}){
+export async function readCSV(f,limit=10000,{sourceRecords=false,recoverFieldCounts=false,requiredHeaders=[]}={}){
  if(!f||f.size>8e6)throw Error('8 MB gacha CSV tanlang')
  const input=await f.text(),p=Papa.parse(input,{header:true,skipEmptyLines:'greedy',transformHeader:s=>s.trim(),delimitersToGuess:[',',';','\t']})
  const invalid=()=>Error('CSV ustunlari va qatorlarini tekshiring. Chegara '+limit+' qator.')
- if(p.errors.length||p.meta.renamedHeaders||!p.data.length||p.data.length>limit)throw invalid()
+ const recover=recoverFieldCounts&&sourceRecords
+ const fields=p.meta.fields||[],width=fields.length
+ if(p.meta.renamedHeaders||!p.data.length||p.data.length>limit)throw invalid()
+ if(recover&&(new Set(fields).size!==width||fields.some(k=>!k||k==='__parsed_extra'||k==='__proto__'||k==='constructor')||requiredHeaders.some(k=>!fields.includes(k))))throw invalid()
+ const errorRows=new Map()
+ for(const error of p.errors){
+  if(!recover||error.type!=='FieldMismatch'||!['TooFewFields','TooManyFields'].includes(error.code)||!Number.isSafeInteger(error.row)||error.row<0||error.row>=p.data.length||errorRows.has(error.row))throw invalid()
+  errorRows.set(error.row,error.code)
+ }
  if(!sourceRecords)return p.data
  // Keep the existing validated, compacted data, but recover the source CSV
  // logical record number before empty records were removed. Quoted newlines
  // belong to one record. Use the already detected separator/newline.
- const recordNumbers=[]
+ const recordNumbers=[],rowErrors=[]
  let seenHeader=false,record=0,failed=false
  Papa.parse(input,{header:false,skipEmptyLines:false,delimiter:p.meta.delimiter,newline:p.meta.linebreak,
   step(result,parser){
    if(result.errors.length){failed=true;parser.abort();return}
    const nonempty=result.data.join('').trim()!==''
-   if(!seenHeader){seenHeader=nonempty;return}
+   if(!seenHeader){
+    if(nonempty&&recover&&(result.data.length!==width||!result.data.every((v,i)=>v.trim()===fields[i]))){failed=true;parser.abort();return}
+    seenHeader=nonempty;return
+   }
    record++
    if(nonempty){
-    const expected=p.data[recordNumbers.length],fields=p.meta.fields
-    if(!expected||result.data.length!==fields.length||!result.data.every((value,i)=>value===expected[fields[i]])){
+    const index=recordNumbers.length,expected=p.data[index],count=result.data.length
+    if(!recover){
+     if(!expected||count!==width||!result.data.every((value,i)=>value===expected[fields[i]])){failed=true;parser.abort();return}
+     recordNumbers.push(record);return
+    }
+    const code=count<width?'TooFewFields':count>width?'TooManyFields':null
+    const matches=expected&&result.data.slice(0,width).every((value,i)=>value===expected[fields[i]])
+      &&(count>=width||fields.slice(count).every(k=>expected[k]===undefined))
+      &&(count<=width?!('__parsed_extra' in expected):Array.isArray(expected.__parsed_extra)&&expected.__parsed_extra.length===count-width&&result.data.slice(width).every((value,i)=>value===expected.__parsed_extra[i]))
+    if(!matches||code!==(errorRows.get(index)||null)){
      failed=true;parser.abort();return
     }
     recordNumbers.push(record)
+    rowErrors.push(code==='TooFewFields'?'CSV ustunlari yetishmaydi':code==='TooManyFields'?'CSV ustunlari ortiqcha':null)
    }
   }
  })
  if(failed||!seenHeader||recordNumbers.length!==p.data.length)throw invalid()
- return {rows:p.data,recordNumbers}
+ return recover?{rows:p.data,recordNumbers,rowErrors}:{rows:p.data,recordNumbers}
 }
 export function score(m,x){
  let result=m.base;

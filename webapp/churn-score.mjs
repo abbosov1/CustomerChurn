@@ -20,12 +20,14 @@ export function infer(m, r) {
   if (!Number.isFinite(t)) throw Error('Model qiymatlari yaroqsiz')
   return 1/(1+Math.exp(-t))
 }
-export function scoreRows(m, rows, recordNumbers=rows.map((_,i)=>i+1)) {
+export function scoreRows(m, rows, recordNumbers=rows.map((_,i)=>i+1), rowErrors=rows.map(()=>null)) {
   if (!Array.isArray(recordNumbers) || recordNumbers.length!==rows.length || !rows.every((_,i)=>Number.isSafeInteger(recordNumbers[i])&&recordNumbers[i]>0&&(!i||recordNumbers[i]>recordNumbers[i-1])))
     throw Error('CSV qator raqamlari mos kelmaydi')
+  if (!Array.isArray(rowErrors)||rowErrors.length!==rows.length||!rows.every((_,i)=>rowErrors[i]===null||['CSV ustunlari yetishmaydi','CSV ustunlari ortiqcha'].includes(rowErrors[i])))throw Error('CSV qator xatolari mos kelmaydi')
   const scored = [], rejected = []
   rows.forEach((row, i) => {
     const sourceRow=recordNumbers[i]
+    if(rowErrors[i]){rejected.push({row:sourceRow,reason:rowErrors[i]});return}
     try { scored.push({row:sourceRow,contract:row.Contract,p:infer(m,row)}) }
     catch (error) { rejected.push({row:sourceRow, reason:error.message}) }
   })
