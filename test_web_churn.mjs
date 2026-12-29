@@ -182,6 +182,33 @@ test('actual app download handlers retain source numbers on both CSV exports',as
   assert.deepEqual(abstained,[{...rejected,row:'1',threshold:'0.95'}])
   assert.equal(get('#callList').disabled,true)
 
+  // All-valid byte-level control against the original strict parser/scoring path.
+  const validText=[header,low,high].join('\r\n')
+  const old=await readCSV(csvFile(validText),10000,{sourceRecords:true})
+  const oldScored=scoreRows(m,old.rows,old.recordNumbers).scored
+  await upload.onchange({target:{files:[csvFile(validText)]},currentTarget:upload,preventDefault(){}})
+  get('#limit').value='60';get('#limit').oninput()
+  get('#save').onclick();get('#callList').onclick()
+  const oldBatch=oldScored.map(x=>({...x,highRisk:x.p>=.6,status:'scored',reason:'',threshold:.6}))
+  const oldReach=oldScored.filter(x=>x.p>=.6).map((x,i)=>({priority:i+1,...x,threshold:.6}))
+  for(const [blob,expected] of [[downloads.at(-2).blob,oldBatch],[downloads.at(-1).blob,oldReach]])
+    assert.deepEqual(Buffer.from(await blob.arrayBuffer()),Buffer.from('\ufeff'+papa.unparse(expected,{escapeFormulae:true})))
+
+  // Actual app mixed-width upload: two valid scores, three abstentions, exact logical rows.
+  await upload.onchange({target:{files:[csvFile(mixedWidths)]},currentTarget:upload,preventDefault(){}})
+  get('#save').onclick();get('#callList').onclick()
+  const mixedBatch=papa.parse(await downloads.at(-2).blob.text(),{header:true}).data
+  const mixedReach=papa.parse(await downloads.at(-1).blob.text(),{header:true}).data
+  assert.deepEqual(mixedBatch.map(r=>r.row),['4','1','3','5','6'])
+  assert.deepEqual(mixedBatch.slice(0,2).map(r=>r.p),oldBatch.map(r=>String(r.p)))
+  assert.deepEqual(mixedBatch.slice(2).map(r=>r.status),['abstained','abstained','abstained'])
+  assert.deepEqual(mixedBatch.slice(2,4).map(r=>r.reason),['CSV ustunlari yetishmaydi','CSV ustunlari ortiqcha'])
+  assert(mixedBatch.slice(2).every(r=>r.p===''&&r.highRisk===''))
+  assert.deepEqual(mixedReach.map(r=>r.row),['4'])
+  // A structurally broken file must not leave a downloadable stale result.
+  await upload.onchange({target:{files:[csvFile(header+'\n'+high+'\n"unclosed')]},currentTarget:upload,preventDefault(){}})
+  assert.equal(get('#save').hidden,true);assert.equal(get('#callList').disabled,true)
+
   // The unchanged real CSV writer still protects spreadsheet formulas.
   csv('escape-control.csv',[{...rejected,reason:'=1+1',threshold:.95}])
   const escaped=papa.parse(await downloads.at(-1).blob.text(),{header:true}).data
@@ -190,5 +217,33 @@ test('actual app download handlers retain source numbers on both CSV exports',as
  } finally {
   globalThis.document=previous.document;globalThis.fetch=previous.fetch;globalThis.FormData=previous.FormData
   URL.createObjectURL=previous.create;URL.revokeObjectURL=previous.revoke
+ }
+})
+
+const recoverOptions={sourceRecords:true,recoverFieldCounts:true,requiredHeaders:[...Object.keys(m.choices),'tenure','MonthlyCharges']}
+const short='Month-to-month,DSL,No,Yes,12'
+const extra=high+',extra'
+const mixedWidths=[header,low,',,,,,,',short,high,extra,bad].join('\r\n')
+test('shape errors abstain only their verified logical records; strict default remains unchanged',async()=>{
+ await assert.rejects(readCSV(csvFile(mixedWidths)))
+ await assert.rejects(readCSV(csvFile(mixedWidths),10000,{sourceRecords:true}))
+ const out=await readCSV(csvFile(mixedWidths),10000,recoverOptions)
+ assert.deepEqual(out.recordNumbers,[1,3,4,5,6])
+ assert.deepEqual(out.rowErrors,[null,'CSV ustunlari yetishmaydi',null,'CSV ustunlari ortiqcha',null])
+ const result=scoreRows(m,out.rows,out.recordNumbers,out.rowErrors)
+ assert.deepEqual(result.scored.map(r=>[r.row,r.p]),[[4,infer(m,out.rows[2])],[1,infer(m,out.rows[0])]])
+ assert.deepEqual(result.rejected.map(r=>[r.row,r.reason]),[[3,'CSV ustunlari yetishmaydi'],[5,'CSV ustunlari ortiqcha'],[6,scoreRows(m,[out.rows[4]]).rejected[0].reason]])
+ assert(result.rejected.every(r=>!('p' in r)))
+ for(const input of [header+'\n'+low+'\n"unclosed',header+',Contract\n'+high+',DSL',
+   header.replace('MonthlyCharges','Other')+'\n'+high,
+   header+',__parsed_extra\n'+high+',literal']){
+   await assert.rejects(readCSV(csvFile(input),10000,recoverOptions))
+ }
+ await assert.rejects(readCSV(csvFile(mixedWidths),4,recoverOptions))
+ for(const sep of [',',';','\t']){
+  const input=[header,low,short,high,extra].map(x=>x.replaceAll(',',sep)).join('\n')
+  const r=await readCSV(csvFile(input),10000,recoverOptions)
+  assert.deepEqual(r.recordNumbers,[1,2,3,4])
+  assert.deepEqual(r.rowErrors,[null,'CSV ustunlari yetishmaydi',null,'CSV ustunlari ortiqcha'])
  }
 })
