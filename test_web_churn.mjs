@@ -205,6 +205,20 @@ test('actual app download handlers retain source numbers on both CSV exports',as
   assert.deepEqual(mixedBatch.slice(2,4).map(r=>r.reason),['CSV ustunlari yetishmaydi','CSV ustunlari ortiqcha'])
   assert(mixedBatch.slice(2).every(r=>r.p===''&&r.highRisk===''))
   assert.deepEqual(mixedReach.map(r=>r.row),['4'])
+  // Width failures before and after a quoted multiline record retain logical rows.
+  await upload.onchange({target:{files:[csvFile([header,short,low,extra].join('\r\n'))]},currentTarget:upload,preventDefault(){}})
+  get('#save').onclick()
+  const around=papa.parse(await downloads.at(-1).blob.text(),{header:true}).data
+  assert.deepEqual(around.map(r=>r.row),['2','1','3'])
+  assert.deepEqual(around.map(r=>r.status),['scored','abstained','abstained'])
+  assert.equal(around[0].p,String(infer(m,{...base,Contract:'Two year',TechSupport:'Yes',PaperlessBilling:'No',tenure:72,MonthlyCharges:25})))
+  // All malformed widths are exportable abstentions, never outreach scores.
+  await upload.onchange({target:{files:[csvFile([header,short,extra].join('\n'))]},currentTarget:upload,preventDefault(){}})
+  get('#save').onclick()
+  const widthsOnly=papa.parse(await downloads.at(-1).blob.text(),{header:true}).data
+  assert.deepEqual(widthsOnly.map(r=>r.row),['1','2'])
+  assert(widthsOnly.every(r=>r.status==='abstained'&&r.p===''&&r.highRisk===''))
+  assert.equal(get('#callList').disabled,true)
   // A structurally broken file must not leave a downloadable stale result.
   await upload.onchange({target:{files:[csvFile(header+'\n'+high+'\n"unclosed')]},currentTarget:upload,preventDefault(){}})
   assert.equal(get('#save').hidden,true);assert.equal(get('#callList').disabled,true)
@@ -229,6 +243,7 @@ test('shape errors abstain only their verified logical records; strict default r
  await assert.rejects(readCSV(csvFile(mixedWidths),10000,{sourceRecords:true}))
  const out=await readCSV(csvFile(mixedWidths),10000,recoverOptions)
  assert.deepEqual(out.recordNumbers,[1,3,4,5,6])
+ assert.equal(out.rowErrors.length,out.rows.length)
  assert.deepEqual(out.rowErrors,[null,'CSV ustunlari yetishmaydi',null,'CSV ustunlari ortiqcha',null])
  const result=scoreRows(m,out.rows,out.recordNumbers,out.rowErrors)
  assert.deepEqual(result.scored.map(r=>[r.row,r.p]),[[4,infer(m,out.rows[2])],[1,infer(m,out.rows[0])]])
