@@ -127,16 +127,16 @@ test('actual app download handlers retain source numbers on both CSV exports',as
  profile.InternetService.value=base.InternetService
  profile.TechSupport.value=base.TechSupport
  get('#limit').value='60';get('#calls').valueAsNumber=20
- let downloads=[],currentBlob
+ let downloads=[],currentBlob,formProfile=base
  const previous={document:globalThis.document,fetch:globalThis.fetch,FormData:globalThis.FormData,create:URL.createObjectURL,revoke:URL.revokeObjectURL}
  try{
   globalThis.document={querySelector:get,createElement:()=>({click(){downloads.push({name:this.download,blob:currentBlob})}})}
   globalThis.fetch=async()=>({ok:true,json:async()=>m})
-  globalThis.FormData=class{[Symbol.iterator](){return Object.entries(base)[Symbol.iterator]()}}
+  globalThis.FormData=class{[Symbol.iterator](){return Object.entries(formProfile)[Symbol.iterator]()}}
   URL.createObjectURL=blob=>{currentBlob=blob;return 'blob:test'};URL.revokeObjectURL=()=>{}
   const scoreURI='data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('./webapp/churn-score.mjs',import.meta.url),'utf8')).toString('base64')
   const app=readFileSync(new URL('./webapp/app.js',import.meta.url),'utf8').replace("'./tools.js'",JSON.stringify(toolsURI)).replace("'./churn-score.mjs'",JSON.stringify(scoreURI))
-  await import('data:text/javascript;base64,'+Buffer.from(app).toString('base64'))
+  const {riskLabel}=await import('data:text/javascript;base64,'+Buffer.from(app).toString('base64'))
   const upload=get('#file')
   await upload.onchange({target:{files:[csvFile(fixture)]},currentTarget:upload,preventDefault(){}})
   assert.match(get('#batch').innerHTML,/<td>4<\/td>/)
@@ -222,6 +222,52 @@ test('actual app download handlers retain source numbers on both CSV exports',as
   // A structurally broken file must not leave a downloadable stale result.
   await upload.onchange({target:{files:[csvFile(header+'\n'+high+'\n"unclosed')]},currentTarget:upload,preventDefault(){}})
   assert.equal(get('#save').hidden,true);assert.equal(get('#callList').disabled,true)
+
+  // Rounded-display collision: same textual 60%, different raw decisions.
+  const closeLow={...base,tenure:1,MonthlyCharges:100.27}
+  const closeHigh={...closeLow,MonthlyCharges:100.28}
+  assert.equal(infer(m,closeLow),0.5999939791129334)
+  assert.equal(infer(m,closeHigh),0.6000126380577165)
+  const {pct}=await import(toolsURI)
+  for(const value of [infer(m,closeLow),infer(m,closeHigh)])for(const d of [1,2])assert.equal(pct(value,d),'60%')
+  for(const d of [1,2]){
+   assert.equal(riskLabel(.6,.6,d,'Yuqori','Past'),'Yuqori · 60% chegaraga teng')
+   assert.equal(riskLabel(.4,.6,d,'Yuqori','Past'),'Past')
+   assert.equal(riskLabel(.8,.6,d,'Yuqori','Past'),'Yuqori')
+  }
+  assert(readFileSync(new URL('./webapp/app.js',import.meta.url),'utf8').includes("field('Oylik to‘lov · USD','MonthlyCharges',65,18,120,.01)"))
+  get('#limit').value='60'
+  formProfile=closeLow;profile.oninput()
+  assert.match(get('#result').innerHTML,/<strong class="big">60%<\/strong>Tanlangan chegaradan past · 60% chegaradan past/)
+  formProfile=closeHigh;profile.oninput()
+  assert.match(get('#result').innerHTML,/<strong class="big">60%<\/strong>Yuqori xavf · 60% chegaradan yuqori/)
+  const nearText=[header,'Month-to-month,DSL,No,Yes,1,100.27,fixture','Month-to-month,DSL,No,Yes,1,100.28,fixture',low].join('\n')
+  await upload.onchange({target:{files:[csvFile(nearText)]},currentTarget:upload,preventDefault(){}})
+  const nearScores=scoreRows(m,[closeLow,closeHigh,{...base,Contract:'Two year',TechSupport:'Yes',PaperlessBilling:'No',tenure:72,MonthlyCharges:25}]).scored
+  assert.deepEqual(nearScores.map(r=>r.row),[2,1,3])
+  assert.match(get('#batch').innerHTML,/<td>2<\/td><td>Month-to-month<\/td><td>60%<\/td><td>Yuqori · 60% chegaradan yuqori<\/td>/)
+  assert.match(get('#batch').innerHTML,/<td>1<\/td><td>Month-to-month<\/td><td>60%<\/td><td>Past · 60% chegaradan past<\/td>/)
+  assert.match(get('#reach').textContent,/Tanlandi 1 \/ 1/)
+  const nearExports=async(limit,capacity)=>{
+   get('#calls').valueAsNumber=capacity;get('#calls').oninput()
+   get('#limit').value=String(limit*100);get('#limit').oninput()
+   const expectedBatch=nearScores.map(x=>({...x,highRisk:x.p>=limit,status:'scored',reason:'',threshold:limit}))
+   const expectedReach=nearScores.filter(x=>x.p>=limit).slice(0,capacity).map((x,i)=>({priority:i+1,...x,threshold:limit}))
+   get('#save').onclick()
+   assert.deepEqual(Buffer.from(await downloads.at(-1).blob.arrayBuffer()),Buffer.from('\ufeff'+papa.unparse(expectedBatch,{escapeFormulae:true})))
+   assert.equal(get('#callList').disabled,!expectedReach.length)
+   if(expectedReach.length){
+    get('#callList').onclick()
+    assert.deepEqual(Buffer.from(await downloads.at(-1).blob.arrayBuffer()),Buffer.from('\ufeff'+papa.unparse(expectedReach,{escapeFormulae:true})))
+   }
+  }
+  await nearExports(.6,1)
+  await nearExports(.59,1);assert.match(get('#reach').textContent,/Tanlandi 1 \/ 2/);assert.doesNotMatch(get('#batch').innerHTML,/chegaradan yuqori|chegaradan past/)
+  await nearExports(.59,2);assert.match(get('#reach').textContent,/Tanlandi 2 \/ 2/)
+  await nearExports(.61,2);assert.match(get('#reach').textContent,/Tanlandi 0 \/ 0/);assert.doesNotMatch(get('#batch').innerHTML,/chegaradan yuqori|chegaradan past/)
+  await nearExports(.6,2);assert.match(get('#reach').textContent,/Tanlandi 1 \/ 1/)
+  await upload.onchange({target:{files:[csvFile(header+'\n"unclosed')]},currentTarget:upload,preventDefault(){}})
+  assert.equal(get('#save').hidden,true);assert.equal(get('#callList').disabled,true);assert.doesNotMatch(get('#batch').innerHTML,/chegaradan yuqori|chegaradan past/)
 
   // The unchanged real CSV writer still protects spreadsheet formulas.
   csv('escape-control.csv',[{...rejected,reason:'=1+1',threshold:.95}])
