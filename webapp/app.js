@@ -23,6 +23,14 @@ const f=$('#profile')
 for(const k of cats)f.elements[k].querySelectorAll('option').forEach(o=>o.defaultSelected=o.value===m.sample[k])
 let data=[], rejected=[], uploadId=0
 const infer=r=>predict(m,r)
+// A rounded score may look equal to the cutoff without being equal. The
+// decision still uses the raw fraction; annotate only a display collision.
+export function riskLabel(p,limit,digits,high,low){
+ const label=p>=limit?high:low
+ if(pct(p,digits)!==pct(limit,digits))return label
+ const side=p<limit?'chegaradan past':p===limit?'chegaraga teng':'chegaradan yuqori'
+ return `${label} · ${pct(limit)} ${side}`
+}
 function render(){
  const a=f.InternetService.value==='No'
  if(a)f.TechSupport.value='No internet service'
@@ -30,8 +38,8 @@ function render(){
  for(const o of f.TechSupport.options)o.disabled=a!==(o.value==='No internet service')
  if(!f.checkValidity()){html('#result','Qiymatlarni tekshiring.');return}
  try {
- const r=Object.fromEntries(new FormData(f)),p=infer(r)
- html('#result',`<div class="stat"><small>Xizmatdan ketish ehtimoli</small><strong class="big">${pct(p,2)}</strong>${p>=+$('#limit').value/100?'Yuqori xavf':'Tanlangan chegaradan past'}</div><h2>Shartnoma ssenariylari</h2><div>${m.choices.Contract.map(v=>bar(v,infer({...r,Contract:v}))).join('')}</div><small>Boshqa parametrlar o‘zgarmaydi. Bu IBM Telco ma’lumotlariga asoslangan taxmin; individual natija kafolatlanmaydi.</small>`)
+ const r=Object.fromEntries(new FormData(f)),p=infer(r),limit=+$('#limit').value/100
+ html('#result',`<div class="stat"><small>Xizmatdan ketish ehtimoli</small><strong class="big">${pct(p,2)}</strong>${riskLabel(p,limit,2,'Yuqori xavf','Tanlangan chegaradan past')}</div><h2>Shartnoma ssenariylari</h2><div>${m.choices.Contract.map(v=>bar(v,infer({...r,Contract:v}))).join('')}</div><small>Boshqa parametrlar o‘zgarmaydi. Bu IBM Telco ma’lumotlariga asoslangan taxmin; individual natija kafolatlanmaydi.</small>`)
  } catch(e) { $('#result').textContent=e.message }
 }
 const sample=[m.sample,{...m.sample,tenure:62,Contract:'Two year',TechSupport:'Yes',MonthlyCharges:47},{...m.sample,InternetService:'Fiber optic',MonthlyCharges:97}]
@@ -56,7 +64,7 @@ function batch(){
  $('#callList').disabled=!top.length
  $('#callList').onclick=()=>csv('outreach.csv',top.map((row,i)=>({priority:i+1,...row,threshold:limit})))
 
- html('#batch',coverage+`<div class="grid3">${stat('Mijozlar',data.length)+stat('Yuqori xavf',risk.length)+stat('Baholanganlar · o‘rtacha ehtimol',pct(data.reduce((a,x)=>a+x.p,0)/data.length))}</div><br>`+m.choices.Contract.map(k=>{let v=data.filter(r=>r.contract===k);return v.length?bar(k+' · '+v.length+' mijoz',v.reduce((a,x)=>a+x.p,0)/v.length):''}).join('')+table(['Qator','Shartnoma','Ehtimol','Holat'],data.slice(0,100).map(r=>[r.row,r.contract,pct(r.p),r.p>=limit?'Yuqori':'Past']))+failures)
+ html('#batch',coverage+`<div class="grid3">${stat('Mijozlar',data.length)+stat('Yuqori xavf',risk.length)+stat('Baholanganlar · o‘rtacha ehtimol',pct(data.reduce((a,x)=>a+x.p,0)/data.length))}</div><br>`+m.choices.Contract.map(k=>{let v=data.filter(r=>r.contract===k);return v.length?bar(k+' · '+v.length+' mijoz',v.reduce((a,x)=>a+x.p,0)/v.length):''}).join('')+table(['Qator','Shartnoma','Ehtimol','Holat'],data.slice(0,100).map(r=>[r.row,r.contract,pct(r.p),riskLabel(r.p,limit,1,'Yuqori','Past')]))+failures)
 }
 f.oninput=render;f.onsubmit=action(render);f.onreset=()=>setTimeout(render)
 $('#limit').oninput=()=>{batch();render()}
