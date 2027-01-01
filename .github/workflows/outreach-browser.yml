@@ -1,0 +1,23 @@
+name: Native outreach provenance
+on:
+  pull_request:
+    paths: ['webapp/app.js','verify_outreach_browser.py','.github/workflows/outreach-browser.yml']
+  push:
+    paths: ['webapp/app.js','verify_outreach_browser.py','.github/workflows/outreach-browser.yml']
+permissions:
+  contents: read
+jobs:
+  native-outreach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.62.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python verify_outreach_browser.py
