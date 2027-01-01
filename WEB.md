@@ -8,6 +8,8 @@ Score a profile or CSV, compare contract scenarios and segment customers by pred
 
 The `churn.csv` export records the selected decision cutoff as its final `threshold` column (a fraction, e.g. `0.6` = 60%), including on abstained rows. `highRisk` uses this same cutoff; abstained rows have no score or risk flag.
 
+The appended `outreach_selected`, `outreach_priority` and `outreach_capacity` columns record the actual proposed outreach shortlist, not contact or outcome. They are blank for abstained rows or invalid capacity (selection unknown); valid nonselected scored rows have `outreach_selected=false` and blank priority. `outreach.csv` also records the requested `outreach_capacity`. Existing score, row, risk, and cutoff columns are unchanged.
+
 ## Run the web app
 
 Python 3.11+ and curl are sufficient. Run from the repository root.
