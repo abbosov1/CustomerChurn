@@ -47,6 +47,13 @@ const sample=[m.sample,{...m.sample,tenure:62,Contract:'Two year',TechSupport:'Y
 $('#batch').insertAdjacentHTML('beforebegin',`<section id="outreach" class="stack" hidden><h2>Aloqa rejasi</h2><label>Qo‘ng‘iroqlar limiti<input type="number" required id="calls" min="1" max="10000" step="1" value="20"></label><p id="reach" role="status"></p><button class="compact" id="callList">Ro‘yxat · CSV</button><small>Ro‘yxat yuqori balli mijozlardan boshlanadi. Aloqa natija berishini alohida tajribada tekshiring.</small></section>`)
 $('#calls').oninput=batch
 
+function selection(limit){
+ const cap=$('#calls'),capacity=cap.valueAsNumber
+ const valid=data.length>0&&cap.checkValidity()&&Number.isInteger(capacity)&&capacity>=1&&capacity<=10000
+ const risk=data.filter(x=>x.p>=limit),top=valid?risk.slice(0,capacity):[]
+ return {risk,top,valid,capacity:valid?capacity:null,priorities:new Map(top.map((r,i)=>[r.row,i+1]))}
+}
+
 function batch(){
  const limit=+$('#limit').value/100
  $('#cut').textContent=pct(limit);$('#save').hidden=!(data.length+rejected.length)
@@ -57,14 +64,12 @@ function batch(){
  const coverage=total?'<p>Baholandi: '+data.length+' / '+total+' · Baholanmagan: '+rejected.length+' · Qamrov: '+pct(data.length/total)+'</p>':''
  const failures=rejected.length?'<details open><summary>Baholanmagan qatorlar (birinchi 100)</summary>'+table(['Qator','Sabab'],rejected.slice(0,100).map(r=>[r.row,r.reason]))+'</details>':''
  if(!data.length){$('#callList').disabled=true;$('#callList').onclick=null;html('#batch',coverage+failures);return}
- const risk=data.filter(x=>x.p>=limit)
-
- const cap=$('#calls'),valid=cap.checkValidity(),top=valid?risk.slice(0,cap.valueAsNumber):[]
+ const {risk,top,valid,capacity,priorities}=selection(limit)
  $('#reach').textContent=valid?`Tanlandi ${top.length} / ${risk.length} · Qamrov ${risk.length?pct(top.length/risk.length):'—'} · Ro‘yxatdagi o‘rtacha xavf ${top.length?pct(top.reduce((a,x)=>a+x.p,0)/top.length):'—'}`:'1 dan 10 000 gacha butun son kiriting.'
  $('#callList').disabled=!top.length
- $('#callList').onclick=()=>csv('outreach.csv',top.map((row,i)=>({priority:i+1,...row,threshold:limit})))
+ $('#callList').onclick=()=>csv('outreach.csv',top.map((row,i)=>({priority:i+1,...row,threshold:limit,outreach_capacity:capacity})))
 
- html('#batch',coverage+`<div class="grid3">${stat('Mijozlar',data.length)+stat('Yuqori xavf',risk.length)+stat('Baholanganlar · o‘rtacha ehtimol',pct(data.reduce((a,x)=>a+x.p,0)/data.length))}</div><br>`+m.choices.Contract.map(k=>{let v=data.filter(r=>r.contract===k);return v.length?bar(k+' · '+v.length+' mijoz',v.reduce((a,x)=>a+x.p,0)/v.length):''}).join('')+table(['Qator','Shartnoma','Ehtimol','Holat'],data.slice(0,100).map(r=>[r.row,r.contract,pct(r.p),riskLabel(r.p,limit,1,'Yuqori','Past')]))+failures)
+ html('#batch',coverage+`<div class="grid3">${stat('Mijozlar',data.length)+stat('Yuqori xavf',risk.length)+stat('Baholanganlar · o‘rtacha ehtimol',pct(data.reduce((a,x)=>a+x.p,0)/data.length))}</div><br>`+m.choices.Contract.map(k=>{let v=data.filter(r=>r.contract===k);return v.length?bar(k+' · '+v.length+' mijoz',v.reduce((a,x)=>a+x.p,0)/v.length):''}).join('')+'<small>churn.csv: highRisk — xavf chegarasi; outreach_selected — aloqa rejasiga tanlangan; outreach_priority — tartib; outreach_capacity — limit. Baholanmagan qatorlarda yoki limit noto‘g‘ri bo‘lsa tanlov noma’lum.</small>'+table(['Qator','Shartnoma','Ehtimol','Holat','Aloqa rejasi'],data.slice(0,100).map(r=>[r.row,r.contract,pct(r.p),riskLabel(r.p,limit,1,'Yuqori','Past'),!valid?'Noma’lum':priorities.has(r.row)?'Tanlandi · '+priorities.get(r.row):r.p>=limit?'Limitga sig‘madi':'Tanlanmadi']))+failures)
 }
 f.oninput=render;f.onsubmit=action(render);f.onreset=()=>setTimeout(render)
 $('#limit').oninput=()=>{batch();render()}
@@ -84,9 +89,10 @@ $('#file').onchange=action(async e=>{
 })
 $('#save').onclick=()=>{
  const threshold=+$('#limit').value/100
+ const {valid,capacity,priorities}=selection(threshold)
  csv('churn.csv',[
-  ...data.map(x=>({...x,highRisk:x.p>=threshold,status:'scored',reason:'',threshold})),
-  ...rejected.map(x=>({row:x.row,contract:'',p:'',highRisk:'',status:'abstained',reason:x.reason,threshold}))
+  ...data.map(x=>({...x,highRisk:x.p>=threshold,status:'scored',reason:'',threshold,outreach_selected:valid?priorities.has(x.row):null,outreach_priority:valid?priorities.get(x.row)??null:null,outreach_capacity:capacity})),
+  ...rejected.map(x=>({row:x.row,contract:'',p:'',highRisk:'',status:'abstained',reason:x.reason,threshold,outreach_selected:null,outreach_priority:null,outreach_capacity:null}))
  ])
 }
 batch();render()

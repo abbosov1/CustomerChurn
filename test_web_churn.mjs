@@ -149,11 +149,17 @@ test('actual app download handlers retain source numbers on both CSV exports',as
   assert.equal(batch.rows[2].status,'abstained');assert.equal(batch.rows[2].p,'')
   assert.deepEqual(reach.rows.map(r=>r.row),['4'])
   assert.equal(reach.rows[0].priority,'1')
-  const columns=['row','contract','p','highRisk','status','reason','threshold']
+  const columns=['row','contract','p','highRisk','status','reason','threshold','outreach_selected','outreach_priority','outreach_capacity']
+ const legacy=r=>Object.fromEntries(Object.entries(r).filter(([k])=>!k.startsWith('outreach_')))
+ const fields=r=>[r.outreach_selected,r.outreach_priority,r.outreach_capacity]
+ const parse=async blob=>papa.parse(await blob.text(),{header:true,skipEmptyLines:true}).data
+ const legacyBytes=async(blob,expected)=>assert.equal(papa.unparse((await parse(blob)).map(legacy),{escapeFormulae:true}),papa.unparse(expected,{escapeFormulae:true}))
+ assert.deepEqual(batch.rows.map(fields),[['true','1','20'],['false','','20'],['','','']])
+ assert.equal(reach.rows[0].outreach_capacity,'20')
   assert.deepEqual(Object.keys(batch.rows[0]),columns)
   assert(batch.rows.every(r=>r.threshold==='0.6'))
   assert.equal(reach.rows[0].threshold,'0.6')
-  assert.deepEqual(Object.keys(reach.rows[0]),['priority','row','contract','p','threshold'])
+  assert.deepEqual(Object.keys(reach.rows[0]),['priority','row','contract','p','threshold','outreach_capacity'])
 
   // Changing the decision threshold must leave model scores intact, but the
   // threshold itself must travel with the resulting flags and abstentions.
@@ -169,17 +175,18 @@ test('actual app download handlers retain source numbers on both CSV exports',as
   assert.deepEqual(Object.keys(at60[0]),columns)
   const scored={row:'1',contract:base.Contract,p:String(infer(m,base)),status:'scored',reason:''}
   assert.equal(infer(m,base),0.4421328365121647)
-  assert.deepEqual(at30[0],{...scored,highRisk:'true',threshold:'0.3'})
-  assert.deepEqual(at60[0],{...scored,highRisk:'false',threshold:'0.6'})
+  assert.deepEqual(legacy(at30[0]),{...scored,highRisk:'true',threshold:'0.3'})
+  assert.deepEqual(legacy(at60[0]),{...scored,highRisk:'false',threshold:'0.6'})
   const rejected={row:'2',contract:'',p:'',highRisk:'',status:'abstained',reason:scoreRows(m,[{...base,TechSupport:'BAD'}]).rejected[0].reason}
-  assert.deepEqual(at30[1],{...rejected,threshold:'0.3'})
-  assert.deepEqual(at60[1],{...rejected,threshold:'0.6'})
+  assert.deepEqual(legacy(at30[1]),{...rejected,threshold:'0.3'})
+  assert.deepEqual(legacy(at60[1]),{...rejected,threshold:'0.6'})
 
   // All-abstained exports include the same schema and policy snapshot.
   await upload.onchange({target:{files:[csvFile([header,bad].join('\n'))]},currentTarget:upload,preventDefault(){}})
   const abstained=await capture('95')
   assert.deepEqual(Object.keys(abstained[0]),columns)
-  assert.deepEqual(abstained,[{...rejected,row:'1',threshold:'0.95'}])
+  assert.deepEqual(abstained.map(legacy),[{...rejected,row:'1',threshold:'0.95'}])
+  assert.deepEqual(abstained.map(fields),[['','','']])
   assert.equal(get('#callList').disabled,true)
 
   // All-valid byte-level control against the original strict parser/scoring path.
@@ -192,7 +199,7 @@ test('actual app download handlers retain source numbers on both CSV exports',as
   const oldBatch=oldScored.map(x=>({...x,highRisk:x.p>=.6,status:'scored',reason:'',threshold:.6}))
   const oldReach=oldScored.filter(x=>x.p>=.6).map((x,i)=>({priority:i+1,...x,threshold:.6}))
   for(const [blob,expected] of [[downloads.at(-2).blob,oldBatch],[downloads.at(-1).blob,oldReach]])
-    assert.deepEqual(Buffer.from(await blob.arrayBuffer()),Buffer.from('\ufeff'+papa.unparse(expected,{escapeFormulae:true})))
+    await legacyBytes(blob,expected)
 
   // Actual app mixed-width upload: two valid scores, three abstentions, exact logical rows.
   await upload.onchange({target:{files:[csvFile(mixedWidths)]},currentTarget:upload,preventDefault(){}})
@@ -203,7 +210,7 @@ test('actual app download handlers retain source numbers on both CSV exports',as
   assert.deepEqual(mixedBatch.slice(0,2).map(r=>r.p),oldBatch.map(r=>String(r.p)))
   assert.deepEqual(mixedBatch.slice(2).map(r=>r.status),['abstained','abstained','abstained'])
   assert.deepEqual(mixedBatch.slice(2,4).map(r=>r.reason),['CSV ustunlari yetishmaydi','CSV ustunlari ortiqcha'])
-  assert(mixedBatch.slice(2).every(r=>r.p===''&&r.highRisk===''))
+  assert(mixedBatch.slice(2).every(r=>r.p===''&&r.highRisk===''&&fields(r).every(x=>x==='')))
   assert.deepEqual(mixedReach.map(r=>r.row),['4'])
   // Width failures before and after a quoted multiline record retain logical rows.
   await upload.onchange({target:{files:[csvFile([header,short,low,extra].join('\r\n'))]},currentTarget:upload,preventDefault(){}})
@@ -254,16 +261,27 @@ test('actual app download handlers retain source numbers on both CSV exports',as
    const expectedBatch=nearScores.map(x=>({...x,highRisk:x.p>=limit,status:'scored',reason:'',threshold:limit}))
    const expectedReach=nearScores.filter(x=>x.p>=limit).slice(0,capacity).map((x,i)=>({priority:i+1,...x,threshold:limit}))
    get('#save').onclick()
-   assert.deepEqual(Buffer.from(await downloads.at(-1).blob.arrayBuffer()),Buffer.from('\ufeff'+papa.unparse(expectedBatch,{escapeFormulae:true})))
+   await legacyBytes(downloads.at(-1).blob,expectedBatch)
+   const result=await parse(downloads.at(-1).blob)
+   assert.deepEqual(result.map(fields),nearScores.map(x=>[String(expectedReach.some(r=>r.row===x.row)),String(expectedReach.find(r=>r.row===x.row)?.priority??''),String(capacity)]))
    assert.equal(get('#callList').disabled,!expectedReach.length)
    if(expectedReach.length){
     get('#callList').onclick()
-    assert.deepEqual(Buffer.from(await downloads.at(-1).blob.arrayBuffer()),Buffer.from('\ufeff'+papa.unparse(expectedReach,{escapeFormulae:true})))
+    await legacyBytes(downloads.at(-1).blob,expectedReach)
+    assert((await parse(downloads.at(-1).blob)).every(r=>r.outreach_capacity===String(capacity)))
    }
   }
   await nearExports(.6,1)
   await nearExports(.59,1);assert.match(get('#reach').textContent,/Tanlandi 1 \/ 2/);assert.doesNotMatch(get('#batch').innerHTML,/chegaradan yuqori|chegaradan past/)
-  await nearExports(.59,2);assert.match(get('#reach').textContent,/Tanlandi 2 \/ 2/)
+  assert.match(get('#batch').innerHTML,/Limitga sig‘madi/)
+  await nearExports(.59,2);assert.match(get('#reach').textContent,/Tanlandi 2 \/ 2/);assert.doesNotMatch(get('#batch').innerHTML,/Limitga sig‘madi/)
+  for(const invalid of [NaN,0,1.5,10001]){
+   get('#calls').valueAsNumber=invalid;get('#calls').oninput();get('#save').onclick()
+   const rows=await parse(downloads.at(-1).blob)
+   assert.deepEqual(rows.map(fields),[['','',''],['','',''],['','','']])
+   assert.deepEqual(rows.map(r=>r.highRisk),['true','true','false'])
+   assert.match(get('#batch').innerHTML,/Noma’lum/);assert.equal(get('#callList').disabled,true)
+  }
   await nearExports(.61,2);assert.match(get('#reach').textContent,/Tanlandi 0 \/ 0/);assert.doesNotMatch(get('#batch').innerHTML,/chegaradan yuqori|chegaradan past/)
   await nearExports(.6,2);assert.match(get('#reach').textContent,/Tanlandi 1 \/ 1/)
   await upload.onchange({target:{files:[csvFile(header+'\n"unclosed')]},currentTarget:upload,preventDefault(){}})
