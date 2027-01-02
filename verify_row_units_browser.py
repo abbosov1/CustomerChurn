@@ -48,7 +48,6 @@ def run(browser,app,new):
         page.goto("http://pinned.local/",wait_until="networkidle")
         expect(page.locator("#result")).to_contain_text("Xizmatdan ketish ehtimoli")
         profile=page.locator("#result").inner_text()
-        page.locator("#calls").fill("2")
         if new:
             expect(page.locator("#work")).to_contain_text("noyob mijozlar soni aniqlanmaydi")
             expect(page.locator("#outreach small")).to_contain_text("bir nechta joyni egallashi mumkin")
@@ -56,6 +55,7 @@ def run(browser,app,new):
         for label,values,ids,expected,selected in CASES:
             upload("\n".join([HEADER+(",customerID" if ids else ""),*values]))
             expect(page.locator("#save")).to_be_visible()
+            page.locator("#calls").fill("2")
             expect(page.locator("#reach")).to_contain_text(f"Tanlandi {len(selected)} / {3 if label in ('repeated','distinct','no-id') else 2}")
             if new:
                 expect(page.locator("#batch")).to_contain_text("Baholangan qatorlar")
