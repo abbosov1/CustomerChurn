@@ -18,6 +18,12 @@ jobs:
           node-version: '22'
       - run: python -m compileall -q . && python -m unittest -v test_web
       - run: node --input-type=module --check <webapp/app.js && node --input-type=module --check <webapp/tools.js && node --test test_web_churn.mjs
+      - name: Native row-unit receipt regression (PR only)
+        if: github.event_name == 'pull_request'
+        run: |
+          python -m pip install playwright==1.62.0
+          git fetch --no-tags --depth=1 origin b6bb136a90ab2616ff3bbe5e6de965bcdf6ef086
+          python verify_row_units_browser.py
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest -v test_churn
 
